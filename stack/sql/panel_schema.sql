@@ -1,0 +1,83 @@
+-- Minimal schema for panel DB (aligns with plan)
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  roles VARCHAR(255) NOT NULL DEFAULT 'user',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sites (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  owner_id BIGINT NOT NULL,
+  slug VARCHAR(64) NOT NULL UNIQUE,
+  domain VARCHAR(255) NOT NULL,
+  extra_domains_csv TEXT NOT NULL DEFAULT '',
+  db_name VARCHAR(128) NOT NULL,
+  db_user VARCHAR(128) NOT NULL,
+  state VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+  container_id VARCHAR(128) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sites_users FOREIGN KEY(owner_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  source ENUM('GIFT_CARD','EXTERNAL','DEBIT','REFUND') NOT NULL,
+  reference VARCHAR(255) NOT NULL,
+  amount INT NOT NULL, -- cents
+  currency CHAR(3) NOT NULL DEFAULT 'USD',
+  status ENUM('PENDING','CONFIRMED','VOID') NOT NULL DEFAULT 'CONFIRMED',
+  meta_json JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  confirmed_at TIMESTAMP NULL,
+  UNIQUE KEY uq_payments_unique (source, reference),
+  CONSTRAINT fk_payments_users FOREIGN KEY(user_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS gift_cards (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  code_hash CHAR(64) NOT NULL UNIQUE, -- SHA256(norm_code + PEPPER)
+  amount INT NOT NULL, -- cents
+  currency CHAR(3) NOT NULL DEFAULT 'USD',
+  status ENUM('NEW','REDEEMED','VOID') NOT NULL DEFAULT 'NEW',
+  expires_at DATETIME NULL,
+  issued_to VARCHAR(255) NULL,
+  meta_json JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  redeemed_by BIGINT NULL,
+  redeemed_at TIMESTAMP NULL
+);
+
+CREATE TABLE IF NOT EXISTS external_validators (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(128) NOT NULL,
+  api_key_id VARCHAR(64) NOT NULL UNIQUE,
+  shared_secret_hash CHAR(64) NOT NULL, -- SHA256(secret + pepper)
+  status ENUM('ACTIVE','DISABLED') NOT NULL DEFAULT 'ACTIVE',
+  ip_whitelist_cidr TEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS nonces (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  validator_id BIGINT NOT NULL,
+  nonce VARCHAR(128) NOT NULL,
+  used_at TIMESTAMP NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_validator_nonce (validator_id, nonce),
+  CONSTRAINT fk_nonces_validators FOREIGN KEY(validator_id) REFERENCES external_validators(id)
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  site_id BIGINT NOT NULL,
+  type VARCHAR(64) NOT NULL,
+  message VARCHAR(255) NOT NULL,
+  data_json JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_events_sites FOREIGN KEY(site_id) REFERENCES sites(id)
+);
+
