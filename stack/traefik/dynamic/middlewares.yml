@@ -1,0 +1,25 @@
+http:
+  middlewares:
+    redirectHttps:
+      redirectScheme:
+        scheme: https
+        permanent: true
+
+    secureHeaders:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        contentTypeNosniff: true
+        referrerPolicy: no-referrer-when-downgrade
+        forceSTSHeader: true
+
+    apiRatelimit:
+      rateLimit:
+        average: 10
+        burst: 20
+
+    externalAllowlist:
+      ipAllowList:
+        sourceRange:
+          - 203.0.113.0/24 # replace with partner CIDR
+

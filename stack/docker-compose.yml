@@ -1,0 +1,92 @@
+version: "3.9"
+
+name: wp-saas
+
+services:
+  traefik:
+    image: traefik:v3.0
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.le.acme.httpchallenge=true
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --api.dashboard=true
+      - --accesslog=true
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+      - traefik_acme:/letsencrypt
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.dash.rule=Host(`dash.${MAIN_DOMAIN}`)
+      - traefik.http.routers.dash.entrypoints=web,websecure
+      - traefik.http.routers.dash.tls.certresolver=le
+      - traefik.http.routers.dash.service=api@internal
+      - traefik.http.routers.dash.middlewares=redirectHttps,secureHeaders
+
+  panel:
+    build:
+      context: ../WordpressHostingService/src/WordpressHostingService.Api
+      dockerfile: Dockerfile
+    image: wp-saas/panel:local
+    restart: unless-stopped
+    environment:
+      - ASPNETCORE_URLS=http://+:8080
+      - MAIN_DOMAIN=${MAIN_DOMAIN}
+      - DATABASE_HOST=db
+      - DATABASE_NAME=panel
+      - DATABASE_USER=panel
+      - DATABASE_PASSWORD=${PANEL_DB_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET}
+      - PAYMENTS_PEPPER=${PAYMENTS_PEPPER}
+      - CREATE_SITE_COST=${CREATE_SITE_COST}
+    depends_on:
+      - db
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.api.rule=Host(`api.${MAIN_DOMAIN}`)
+      - traefik.http.routers.api.entrypoints=web,websecure
+      - traefik.http.routers.api.tls.certresolver=le
+      - traefik.http.routers.api.middlewares=redirectHttps,secureHeaders
+      - traefik.http.services.api.loadbalancer.server.port=8080
+
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    command: ["--default-authentication-plugin=mysql_native_password"]
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=panel
+      - MYSQL_USER=panel
+      - MYSQL_PASSWORD=${PANEL_DB_PASSWORD}
+    volumes:
+      - db_data:/var/lib/mysql
+    networks:
+      - proxy
+
+volumes:
+  traefik_acme:
+  db_data:
+
+networks:
+  proxy:
+    name: proxy
+    driver: bridge
+
